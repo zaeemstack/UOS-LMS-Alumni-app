@@ -27,9 +27,11 @@ export interface Alumnus {
   company: string;
   cityCountry: string;
   email: string;
+  phone?: string;
   photoUri?: string;
   linkedInUrl?: string;
   githubUrl?: string;
+  portfolioUrl?: string;
   scholarUrl?: string;
   researchGateUrl?: string;
   websiteUrl?: string;

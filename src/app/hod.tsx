@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -12,10 +12,15 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  CareerListEditor,
+  EducationListEditor,
+  PublicationListEditor,
+} from '../components/HodListEditors';
 import { MonogramAvatar } from '../components/MonogramAvatar';
 import { CardShadow, Colors, Radius, Spacing } from '../constants/theme';
 import { useAlumni } from '../context/AlumniContext';
-import { Alumnus } from '../types/alumni';
+import { Alumnus, CareerItem, EducationItem, PublicationItem } from '../types/alumni';
 
 interface FormState {
   fullName: string;
@@ -24,17 +29,25 @@ interface FormState {
   field: string;
   jobTitle: string;
   company: string;
+  currentPeriod: string;
+  currentSummary: string;
   cityCountry: string;
   email: string;
+  phone: string;
   photoUri: string;
   linkedInUrl: string;
   githubUrl: string;
+  portfolioUrl: string;
+  websiteUrl: string;
   scholarUrl: string;
   researchGateUrl: string;
-  websiteUrl: string;
   about: string;
   skillsCsv: string;
+  previousCareer: CareerItem[];
+  education: EducationItem[];
+  publications: PublicationItem[];
   openToMentoring: boolean;
+  featured: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -44,21 +57,62 @@ const EMPTY_FORM: FormState = {
   field: '',
   jobTitle: '',
   company: '',
+  currentPeriod: '',
+  currentSummary: '',
   cityCountry: '',
   email: '',
+  phone: '',
   photoUri: '',
   linkedInUrl: '',
   githubUrl: '',
+  portfolioUrl: '',
+  websiteUrl: '',
   scholarUrl: '',
   researchGateUrl: '',
-  websiteUrl: '',
   about: '',
   skillsCsv: '',
+  previousCareer: [],
+  education: [],
+  publications: [],
   openToMentoring: false,
+  featured: true,
 };
+
+function buildFormFromAlumnus(item: Alumnus): FormState {
+  const currentRole = item.career.find((c) => c.isCurrent) ?? item.career[0];
+  const previousCareer = item.career.filter((c) => c !== currentRole);
+  return {
+    fullName: item.fullName,
+    batchYear: item.batchYear,
+    degree: item.degree,
+    field: item.field,
+    jobTitle: item.jobTitle,
+    company: item.company,
+    currentPeriod: currentRole?.period ?? `${item.batchYear} – Present`,
+    currentSummary: currentRole?.summary ?? '',
+    cityCountry: item.cityCountry,
+    email: item.email,
+    phone: item.phone ?? '',
+    photoUri: item.photoUri ?? '',
+    linkedInUrl: item.linkedInUrl ?? '',
+    githubUrl: item.githubUrl ?? '',
+    portfolioUrl: item.portfolioUrl ?? '',
+    websiteUrl: item.websiteUrl ?? '',
+    scholarUrl: item.scholarUrl ?? '',
+    researchGateUrl: item.researchGateUrl ?? '',
+    about: item.about,
+    skillsCsv: item.skills.join(', '),
+    previousCareer,
+    education: item.education,
+    publications: item.publications,
+    openToMentoring: item.openToMentoring,
+    featured: item.featured ?? false,
+  };
+}
 
 export default function HodDashboardScreen() {
   const router = useRouter();
+  const { editId } = useLocalSearchParams<{ editId?: string }>();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -71,11 +125,18 @@ export default function HodDashboardScreen() {
     removeAlumnus,
     logoutHod,
     updateConfig,
+    resetDemoData,
   } = useAlumni();
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const initialEditTarget = editId ? alumni.find((a) => a.id === editId) : undefined;
+  const [editingId, setEditingId] = useState<string | null>(initialEditTarget?.id ?? null);
+  const [form, setForm] = useState<FormState>(() =>
+    initialEditTarget ? buildFormFromAlumnus(initialEditTarget) : EMPTY_FORM
+  );
+  const [adminSearch, setAdminSearch] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(initialEditTarget));
   const [settingsOpen, setSettingsOpen] = useState(false);
+
   const [uniInput, setUniInput] = useState(config.universityName);
   const [hodNameInput, setHodNameInput] = useState(config.hodName);
   const [hodEmailInput, setHodEmailInput] = useState(config.hodEmail);
@@ -88,21 +149,49 @@ export default function HodDashboardScreen() {
       field: form.field.trim() || 'Field',
       jobTitle: form.jobTitle.trim() || 'Job title',
       company: form.company.trim() || 'Company',
-      photoUri: form.photoUri || undefined,
+      photoUri: form.photoUri.trim() || undefined,
     }),
     [form]
   );
+
+  const filteredDirectory = useMemo(() => {
+    const q = adminSearch.trim().toLowerCase();
+    if (!q) return alumni;
+    return alumni.filter(
+      (item) =>
+        item.fullName.toLowerCase().includes(q) ||
+        item.batchYear.toLowerCase().includes(q) ||
+        item.company.toLowerCase().includes(q) ||
+        item.jobTitle.toLowerCase().includes(q)
+    );
+  }, [alumni, adminSearch]);
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleUploadPhoto = async () => {
+  const handleUploadFromGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 0.85,
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setField('photoUri', result.assets[0].uri);
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Camera permission', 'Please allow camera access to take an alumnus photo.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
     });
     if (!result.canceled && result.assets[0]?.uri) {
       setField('photoUri', result.assets[0].uri);
@@ -120,47 +209,54 @@ export default function HodDashboardScreen() {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const existing = editingId ? alumni.find((a) => a.id === editingId) : undefined;
+    const currentCareer: CareerItem = {
+      title: form.jobTitle.trim() || 'Physicist',
+      company: form.company.trim() || 'Research Institute',
+      period: form.currentPeriod.trim() || `${form.batchYear.trim()} – Present`,
+      summary: form.currentSummary.trim() || undefined,
+      isCurrent: true,
+    };
+
+    const educationList: EducationItem[] =
+      form.education.length > 0
+        ? form.education
+        : [
+            {
+              degree: form.degree.trim() || 'BS Physics',
+              institution: config.universityName,
+              year: `Batch ${form.batchYear.trim()}`,
+            },
+          ];
+
     const payload: Omit<Alumnus, 'id'> = {
       fullName: form.fullName.trim(),
       batchYear: form.batchYear.trim(),
       degree: form.degree.trim() || 'BS',
       field: form.field.trim() || 'Physics',
-      jobTitle: form.jobTitle.trim() || 'Physicist',
-      company: form.company.trim() || 'Research Institute',
+      jobTitle: currentCareer.title,
+      company: currentCareer.company,
       cityCountry: form.cityCountry.trim(),
       email: form.email.trim(),
-      photoUri: form.photoUri || undefined,
+      phone: form.phone.trim() || undefined,
+      photoUri: form.photoUri.trim() || undefined,
       linkedInUrl: form.linkedInUrl.trim(),
       githubUrl: form.githubUrl.trim(),
+      portfolioUrl: form.portfolioUrl.trim(),
+      websiteUrl: form.websiteUrl.trim(),
       scholarUrl: form.scholarUrl.trim(),
       researchGateUrl: form.researchGateUrl.trim(),
-      websiteUrl: form.websiteUrl.trim(),
       about: form.about.trim(),
       skills,
+      career: [currentCareer, ...form.previousCareer],
+      education: educationList,
+      publications: form.publications,
       openToMentoring: form.openToMentoring,
-      featured: existing?.featured ?? true,
-      career: existing?.career ?? [
-        {
-          title: form.jobTitle.trim() || 'Physicist',
-          company: form.company.trim() || 'Research Institute',
-          period: `${form.batchYear.trim()} – Present`,
-          isCurrent: true,
-        },
-      ],
-      education: existing?.education ?? [
-        {
-          degree: form.degree.trim() || 'BS Physics',
-          institution: config.universityName,
-          year: `Batch ${form.batchYear.trim()}`,
-        },
-      ],
-      publications: existing?.publications ?? [],
+      featured: form.featured,
     };
 
     if (editingId) {
       await updateAlumnus(editingId, payload);
-      Alert.alert('Updated', `${payload.fullName} has been updated in the directory.`);
+      Alert.alert('Profile updated', `${payload.fullName} has been updated everywhere.`);
     } else {
       await addAlumnus(payload);
       Alert.alert('Published', `${payload.fullName} is now live in the directory.`);
@@ -172,25 +268,8 @@ export default function HodDashboardScreen() {
 
   const handleEditStart = (item: Alumnus) => {
     setEditingId(item.id);
-    setForm({
-      fullName: item.fullName,
-      batchYear: item.batchYear,
-      degree: item.degree,
-      field: item.field,
-      jobTitle: item.jobTitle,
-      company: item.company,
-      cityCountry: item.cityCountry,
-      email: item.email,
-      photoUri: item.photoUri ?? '',
-      linkedInUrl: item.linkedInUrl ?? '',
-      githubUrl: item.githubUrl ?? '',
-      scholarUrl: item.scholarUrl ?? '',
-      researchGateUrl: item.researchGateUrl ?? '',
-      websiteUrl: item.websiteUrl ?? '',
-      about: item.about,
-      skillsCsv: item.skills.join(', '),
-      openToMentoring: item.openToMentoring,
-    });
+    setForm(buildFormFromAlumnus(item));
+    setShowAdvanced(true);
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -234,7 +313,7 @@ export default function HodDashboardScreen() {
   if (!isHodLoggedIn) {
     return (
       <View style={[styles.root, styles.centeredGate]}>
-        <Text style={styles.gateTitle}>HOD authorization required</Text>
+        <Text style={styles.gateTitle}>HOD / Admin authorization required</Text>
         <Text style={styles.gateText}>
           Please sign in from the Home or My profile screen with your HOD passcode.
         </Text>
@@ -247,7 +326,7 @@ export default function HodDashboardScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Dark Header (Page 5 exact style) */}
+      {/* Dark Header (Page 5) */}
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 8, 16) }]}>
         <Pressable style={styles.topLeft} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={18} color={Colors.goldText} />
@@ -278,14 +357,14 @@ export default function HodDashboardScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Yellow Info Banner (Page 5) */}
+        {/* Yellow Info Banner */}
         <View style={styles.warningBanner}>
           <Text style={styles.warningText}>
             Only the HOD can add, edit or remove alumni. Everyone else can only view.
           </Text>
         </View>
 
-        {/* Live preview — how visitors will see it (Page 5) */}
+        {/* Live preview — how visitors will see it */}
         <View style={styles.previewSection}>
           <Text style={styles.previewCaption}>Live preview — how visitors will see it</Text>
           <View style={[styles.previewCard, CardShadow]}>
@@ -293,7 +372,7 @@ export default function HodDashboardScreen() {
               <MonogramAvatar
                 name={previewAlumnus.fullName}
                 photoUri={previewAlumnus.photoUri}
-                size={46}
+                size={50}
               />
               <View style={styles.previewInfo}>
                 <Text style={styles.previewName} numberOfLines={1}>
@@ -311,6 +390,11 @@ export default function HodDashboardScreen() {
               <View style={styles.pill}>
                 <Text style={styles.pillText}>{previewAlumnus.field}</Text>
               </View>
+              {form.featured && (
+                <View style={styles.goldPreviewPill}>
+                  <Text style={styles.goldPreviewPillText}>Featured</Text>
+                </View>
+              )}
             </View>
             <View style={styles.previewBtn}>
               <Text style={styles.previewBtnText}>View profile</Text>
@@ -318,11 +402,11 @@ export default function HodDashboardScreen() {
           </View>
         </View>
 
-        {/* Add / Edit Alumnus Form Card (Page 5) */}
+        {/* Complete Alumnus Editor Card */}
         <View style={[styles.card, CardShadow]}>
           <View style={styles.formHeaderRow}>
             <Text style={styles.cardTitle}>
-              {editingId ? 'Edit alumnus' : 'Add new alumnus'}
+              {editingId ? 'Edit alumnus profile' : 'Add new alumnus'}
             </Text>
             {editingId && (
               <Pressable
@@ -336,18 +420,56 @@ export default function HodDashboardScreen() {
             )}
           </View>
 
+          {/* Picture Picker & Preview */}
+          <View style={styles.photoBox}>
+            <MonogramAvatar
+              name={form.fullName || 'AB'}
+              photoUri={form.photoUri.trim() || undefined}
+              size={60}
+            />
+            <View style={styles.photoControls}>
+              <View style={styles.photoBtnsRow}>
+                <Pressable style={styles.uploadBtnSmall} onPress={handleUploadFromGallery}>
+                  <Ionicons name="image-outline" size={14} color={Colors.primary} />
+                  <Text style={styles.uploadBtnSmallText}>Gallery</Text>
+                </Pressable>
+                <Pressable style={styles.uploadBtnSmall} onPress={handleTakePhoto}>
+                  <Ionicons name="camera-outline" size={14} color={Colors.primary} />
+                  <Text style={styles.uploadBtnSmallText}>Camera</Text>
+                </Pressable>
+                {!!form.photoUri && (
+                  <Pressable
+                    style={styles.clearPhotoBtn}
+                    onPress={() => setField('photoUri', '')}
+                  >
+                    <Text style={styles.clearPhotoText}>Remove</Text>
+                  </Pressable>
+                )}
+              </View>
+              <TextInput
+                value={form.photoUri}
+                onChangeText={(v) => setField('photoUri', v)}
+                placeholder="Or paste image URL (https://...)"
+                placeholderTextColor={Colors.textPlaceholder}
+                autoCapitalize="none"
+                style={styles.input}
+              />
+            </View>
+          </View>
+
+          {/* Basic Info */}
           <View style={styles.twoCol}>
             <FormField
-              label="Full name"
+              label="Full name *"
               value={form.fullName}
               onChangeText={(v) => setField('fullName', v)}
-              placeholder="[Alumni name]"
+              placeholder="e.g. Dr. Ayesha Bukhari"
             />
             <FormField
-              label="Batch year"
+              label="Batch year *"
               value={form.batchYear}
               onChangeText={(v) => setField('batchYear', v)}
-              placeholder="[20XX]"
+              placeholder="e.g. 2018"
               keyboardType="number-pad"
             />
           </View>
@@ -357,49 +479,76 @@ export default function HodDashboardScreen() {
               label="Degree"
               value={form.degree}
               onChangeText={(v) => setField('degree', v)}
-              placeholder="[BS / MS / PhD]"
+              placeholder="BS / MS / PhD"
             />
             <FormField
               label="Field"
               value={form.field}
               onChangeText={(v) => setField('field', v)}
-              placeholder="[Research / Industry]"
+              placeholder="Research / Industry"
             />
           </View>
 
+          {/* Current Role */}
+          <Text style={styles.subSectionTitle}>Current position & contact</Text>
+
           <View style={styles.twoCol}>
             <FormField
-              label="Job title"
+              label="Current job title"
               value={form.jobTitle}
               onChangeText={(v) => setField('jobTitle', v)}
-              placeholder="[Job title]"
+              placeholder="e.g. Quantum Physicist"
             />
             <FormField
-              label="Company"
+              label="Current company"
               value={form.company}
               onChangeText={(v) => setField('company', v)}
-              placeholder="[Company]"
+              placeholder="e.g. QubitLabs"
             />
           </View>
 
           <View style={styles.twoCol}>
+            <FormField
+              label="Current period"
+              value={form.currentPeriod}
+              onChangeText={(v) => setField('currentPeriod', v)}
+              placeholder="e.g. 2023 – Present"
+            />
             <FormField
               label="City, Country"
               value={form.cityCountry}
               onChangeText={(v) => setField('cityCountry', v)}
-              placeholder="[City, Country]"
+              placeholder="Zurich, Switzerland"
             />
+          </View>
+
+          <FormField
+            label="Current role summary"
+            value={form.currentSummary}
+            onChangeText={(v) => setField('currentSummary', v)}
+            placeholder="One line about what they work on currently..."
+          />
+
+          <View style={styles.twoCol}>
             <FormField
               label="Email"
               value={form.email}
               onChangeText={(v) => setField('email', v)}
-              placeholder="[email]"
+              placeholder="name@company.com"
               keyboardType="email-address"
               autoCapitalize="none"
             />
+            <FormField
+              label="Phone / WhatsApp"
+              value={form.phone}
+              onChangeText={(v) => setField('phone', v)}
+              placeholder="+92 300 0000000"
+              keyboardType="phone-pad"
+            />
           </View>
 
-          <Text style={styles.subSectionTitle}>Profiles & links</Text>
+          {/* Social & Portfolio Links */}
+          <Text style={styles.subSectionTitle}>LinkedIn, GitHub, Portfolio & links</Text>
 
           <View style={styles.twoCol}>
             <FormField
@@ -410,7 +559,7 @@ export default function HodDashboardScreen() {
               autoCapitalize="none"
             />
             <FormField
-              label="GitHub"
+              label="GitHub URL"
               value={form.githubUrl}
               onChangeText={(v) => setField('githubUrl', v)}
               placeholder="github.com/..."
@@ -420,29 +569,39 @@ export default function HodDashboardScreen() {
 
           <View style={styles.twoCol}>
             <FormField
+              label="Portfolio URL"
+              value={form.portfolioUrl}
+              onChangeText={(v) => setField('portfolioUrl', v)}
+              placeholder="portfolio.dev/..."
+              autoCapitalize="none"
+            />
+            <FormField
+              label="Personal website"
+              value={form.websiteUrl}
+              onChangeText={(v) => setField('websiteUrl', v)}
+              placeholder="https://..."
+              autoCapitalize="none"
+            />
+          </View>
+
+          <View style={styles.twoCol}>
+            <FormField
               label="Google Scholar"
               value={form.scholarUrl}
               onChangeText={(v) => setField('scholarUrl', v)}
-              placeholder="scholar link"
+              placeholder="scholar.google.com/..."
               autoCapitalize="none"
             />
             <FormField
               label="ResearchGate"
               value={form.researchGateUrl}
               onChangeText={(v) => setField('researchGateUrl', v)}
-              placeholder="researchgate link"
+              placeholder="researchgate.net/..."
               autoCapitalize="none"
             />
           </View>
 
-          <FormField
-            label="Personal website"
-            value={form.websiteUrl}
-            onChangeText={(v) => setField('websiteUrl', v)}
-            placeholder="https://..."
-            autoCapitalize="none"
-          />
-
+          {/* Bio & Skills */}
           <FormField
             label="Skills (comma separated)"
             value={form.skillsCsv}
@@ -451,11 +610,11 @@ export default function HodDashboardScreen() {
           />
 
           <View style={styles.fieldCol}>
-            <Text style={styles.label}>About</Text>
+            <Text style={styles.label}>About / Bio</Text>
             <TextInput
               value={form.about}
               onChangeText={(v) => setField('about', v)}
-              placeholder="[Short bio]"
+              placeholder="Short bio: what they do now and how Physics shaped their career..."
               placeholderTextColor={Colors.textPlaceholder}
               multiline
               numberOfLines={4}
@@ -464,25 +623,69 @@ export default function HodDashboardScreen() {
             />
           </View>
 
-          {/* Checkbox: Open to mentoring students */}
+          {/* Expandable Career, Education & Publications Editor */}
           <Pressable
-            style={styles.checkboxRow}
-            onPress={() => setField('openToMentoring', !form.openToMentoring)}
+            style={styles.advancedToggle}
+            onPress={() => setShowAdvanced((prev) => !prev)}
           >
-            <View
-              style={[styles.checkbox, form.openToMentoring && styles.checkboxChecked]}
-            >
-              {form.openToMentoring && (
-                <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-              )}
-            </View>
-            <Text style={styles.checkboxLabel}>Open to mentoring students</Text>
+            <Text style={styles.advancedToggleText}>
+              Career history, Education & Publications
+            </Text>
+            <Ionicons
+              name={showAdvanced ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={Colors.primary}
+            />
           </Pressable>
 
-          {/* Save & publish + Upload photo (Page 5) */}
+          {showAdvanced && (
+            <View style={styles.advancedContainer}>
+              <CareerListEditor
+                items={form.previousCareer}
+                onChange={(next) => setField('previousCareer', next)}
+              />
+              <EducationListEditor
+                items={form.education}
+                onChange={(next) => setField('education', next)}
+              />
+              <PublicationListEditor
+                items={form.publications}
+                onChange={(next) => setField('publications', next)}
+              />
+            </View>
+          )}
+
+          {/* Checkboxes */}
+          <View style={styles.checkboxesWrap}>
+            <Pressable
+              style={styles.checkboxRow}
+              onPress={() => setField('openToMentoring', !form.openToMentoring)}
+            >
+              <View
+                style={[styles.checkbox, form.openToMentoring && styles.checkboxChecked]}
+              >
+                {form.openToMentoring && (
+                  <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                )}
+              </View>
+              <Text style={styles.checkboxLabel}>Open to mentoring students</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.checkboxRow}
+              onPress={() => setField('featured', !form.featured)}
+            >
+              <View style={[styles.checkbox, form.featured && styles.checkboxChecked]}>
+                {form.featured && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+              </View>
+              <Text style={styles.checkboxLabel}>Show in Featured alumni on Home</Text>
+            </Pressable>
+          </View>
+
+          {/* Action Buttons */}
           <View style={styles.formButtonsRow}>
             <Pressable
-              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
+              style={({ pressed }) => [styles.primaryBtn, { flex: 1 }, pressed && { opacity: 0.9 }]}
               onPress={handleSave}
             >
               <Text style={styles.primaryBtnText}>
@@ -491,7 +694,7 @@ export default function HodDashboardScreen() {
             </Pressable>
             <Pressable
               style={({ pressed }) => [styles.uploadBtn, pressed && { opacity: 0.85 }]}
-              onPress={handleUploadPhoto}
+              onPress={handleUploadFromGallery}
             >
               <Text style={styles.uploadBtnText}>
                 {form.photoUri ? 'Change photo' : 'Upload photo'}
@@ -503,24 +706,42 @@ export default function HodDashboardScreen() {
         {/* All alumni management table (Page 5) */}
         <View style={[styles.card, CardShadow]}>
           <Text style={styles.cardTitle}>All alumni ({alumni.length})</Text>
+
+          <TextInput
+            value={adminSearch}
+            onChangeText={setAdminSearch}
+            placeholder="Search alumni to edit or remove..."
+            placeholderTextColor={Colors.textPlaceholder}
+            style={styles.input}
+          />
+
           <View style={styles.tableHeader}>
-            <Text style={[styles.th, { flex: 2 }]}>Name</Text>
-            <Text style={[styles.th, { flex: 1 }]}>Batch</Text>
-            <Text style={[styles.th, { width: 118, textAlign: 'right' }]}>Actions</Text>
+            <Text style={[styles.th, { flex: 2 }]}>Alumnus</Text>
+            <Text style={[styles.th, { flex: 0.8 }]}>Batch</Text>
+            <Text style={[styles.th, { width: 126, textAlign: 'right' }]}>Actions</Text>
           </View>
 
-          {alumni.map((item) => (
+          {filteredDirectory.map((item) => (
             <View key={item.id} style={styles.tableRow}>
-              <View style={{ flex: 2, paddingRight: 8 }}>
-                <Text style={styles.rowName} numberOfLines={1}>
-                  {item.fullName}
-                </Text>
-                <Text style={styles.rowCompany} numberOfLines={1}>
-                  {item.company}
-                </Text>
+              <View style={styles.rowAlumCell}>
+                <MonogramAvatar name={item.fullName} photoUri={item.photoUri} size={34} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowName} numberOfLines={1}>
+                    {item.fullName}
+                  </Text>
+                  <Text style={styles.rowCompany} numberOfLines={1}>
+                    {item.jobTitle} · {item.company}
+                  </Text>
+                </View>
               </View>
-              <Text style={[styles.rowBatch, { flex: 1 }]}>{item.batchYear}</Text>
+              <Text style={styles.rowBatch}>{item.batchYear}</Text>
               <View style={styles.rowActions}>
+                <Pressable
+                  style={styles.viewIconBtn}
+                  onPress={() => router.push(`/alumni/${item.id}`)}
+                >
+                  <Ionicons name="eye-outline" size={14} color={Colors.textSecondary} />
+                </Pressable>
                 <Pressable style={styles.editBtn} onPress={() => handleEditStart(item)}>
                   <Text style={styles.editBtnText}>Edit</Text>
                 </Pressable>
@@ -532,7 +753,7 @@ export default function HodDashboardScreen() {
           ))}
         </View>
 
-        {/* Customizable Department Config */}
+        {/* Department Settings */}
         <View style={[styles.card, CardShadow]}>
           <Pressable
             style={styles.settingsToggle}
@@ -555,7 +776,7 @@ export default function HodDashboardScreen() {
                 placeholder="University Physics"
               />
               <FormField
-                label="HOD Name"
+                label="HOD / Admin Name"
                 value={hodNameInput}
                 onChangeText={setHodNameInput}
                 placeholder="Dr. S. Rahman"
@@ -568,15 +789,32 @@ export default function HodDashboardScreen() {
                 autoCapitalize="none"
               />
               <FormField
-                label="HOD Passcode"
+                label="HOD / Admin Passcode"
                 value={passcodeInput}
                 onChangeText={setPasscodeInput}
                 placeholder="HOD2026"
                 autoCapitalize="characters"
               />
-              <Pressable style={styles.primaryBtn} onPress={handleSaveSettings}>
-                <Text style={styles.primaryBtnText}>Save settings</Text>
-              </Pressable>
+              <View style={styles.formButtonsRow}>
+                <Pressable style={[styles.primaryBtn, { flex: 1 }]} onPress={handleSaveSettings}>
+                  <Text style={styles.primaryBtnText}>Save settings</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.removeBtn}
+                  onPress={() =>
+                    Alert.alert(
+                      'Reset demo data',
+                      'Restore the original sample alumni list?',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Reset', style: 'destructive', onPress: resetDemoData },
+                      ]
+                    )
+                  }
+                >
+                  <Text style={styles.removeBtnText}>Reset demo</Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </View>
@@ -590,7 +828,7 @@ interface FormFieldProps {
   value: string;
   onChangeText: (val: string) => void;
   placeholder?: string;
-  keyboardType?: 'default' | 'number-pad' | 'email-address';
+  keyboardType?: 'default' | 'number-pad' | 'email-address' | 'phone-pad';
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
 }
 
@@ -739,6 +977,7 @@ const styles = StyleSheet.create({
   },
   previewPills: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   pill: {
@@ -751,6 +990,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: Colors.pillText,
+  },
+  goldPreviewPill: {
+    backgroundColor: Colors.warningBg,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.sm,
+  },
+  goldPreviewPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.warningText,
   },
   previewBtn: {
     backgroundColor: Colors.primary,
@@ -787,6 +1037,54 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.dangerText,
   },
+  photoBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.background,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    padding: 12,
+  },
+  photoControls: {
+    flex: 1,
+    gap: 8,
+  },
+  photoBtnsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  uploadBtnSmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  uploadBtnSmallText: {
+    color: Colors.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  clearPhotoBtn: {
+    borderWidth: 1,
+    borderColor: Colors.dangerBorder,
+    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor: '#FFFFFF',
+  },
+  clearPhotoText: {
+    color: Colors.dangerText,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   subSectionTitle: {
     fontSize: 14,
     fontWeight: '700',
@@ -816,11 +1114,32 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     backgroundColor: Colors.inputBg,
   },
+  advancedToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.pillBg,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 2,
+  },
+  advancedToggleText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  advancedContainer: {
+    gap: 12,
+  },
+  checkboxesWrap: {
+    gap: 6,
+  },
   checkboxRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   checkbox: {
     width: 20,
@@ -890,49 +1209,67 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F2EEF9',
+    gap: 6,
+  },
+  rowAlumCell: {
+    flex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 4,
   },
   rowName: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
   rowCompany: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: Colors.textSecondary,
   },
   rowBatch: {
-    fontSize: 13,
+    flex: 0.8,
+    fontSize: 12.5,
     color: Colors.textSecondary,
     fontWeight: '600',
   },
   rowActions: {
     flexDirection: 'row',
-    gap: 6,
-    width: 118,
+    alignItems: 'center',
+    gap: 5,
+    width: 126,
     justifyContent: 'flex-end',
+  },
+  viewIconBtn: {
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+    borderRadius: 6,
+    padding: 5,
   },
   editBtn: {
     borderWidth: 1,
     borderColor: Colors.primary,
     borderRadius: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
   },
   editBtnText: {
     color: Colors.primary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   removeBtn: {
     borderWidth: 1,
     borderColor: Colors.dangerBorder,
     borderRadius: 6,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   removeBtnText: {
     color: Colors.dangerText,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   settingsToggle: {

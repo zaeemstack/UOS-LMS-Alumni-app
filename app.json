@@ -39,7 +39,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow the HOD to select a profile photo for an alumnus."
+          "photosPermission": "Allow the HOD to select a profile photo for an alumnus.",
+          "cameraPermission": "Allow the HOD to take a profile photo for an alumnus."
         }
       ]
     ]

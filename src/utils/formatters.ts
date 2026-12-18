@@ -56,3 +56,16 @@ export async function openEmailCompose(
     Alert.alert('Email', `You can reach them at:\n${email.trim()}`);
   }
 }
+
+export async function openPhoneDial(phone?: string): Promise<void> {
+  if (!phone || !phone.trim()) {
+    Alert.alert('Not provided', 'No phone number has been added yet.');
+    return;
+  }
+  const telUrl = `tel:${phone.trim().replace(/\s+/g, '')}`;
+  try {
+    await Linking.openURL(telUrl);
+  } catch {
+    Alert.alert('Phone', `Phone number:\n${phone.trim()}`);
+  }
+}

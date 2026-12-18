@@ -14,18 +14,20 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CosmicBackground } from '../../components/CosmicBackground';
+import { HodLoginModal } from '../../components/DepartmentModals';
 import { MonogramAvatar } from '../../components/MonogramAvatar';
 import { CardShadow, Colors, Radius, Spacing } from '../../constants/theme';
 import { useAlumni } from '../../context/AlumniContext';
-import { openEmailCompose, openExternalUrl } from '../../utils/formatters';
+import { openEmailCompose, openExternalUrl, openPhoneDial } from '../../utils/formatters';
 
 export default function AlumniProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { alumni, config } = useAlumni();
+  const { alumni, config, isHodLoggedIn } = useAlumni();
 
   const [mentorModalVisible, setMentorModalVisible] = useState(false);
+  const [hodLoginVisible, setHodLoginVisible] = useState(false);
   const [studentName, setStudentName] = useState('');
   const [studentBatch, setStudentBatch] = useState('');
   const [mentorMessage, setMentorMessage] = useState('');
@@ -47,13 +49,23 @@ export default function AlumniProfileScreen() {
   }
 
   const profileLinks = [
-    { key: 'linkedin', badge: 'in', label: 'LinkedIn', url: alumnus.linkedInUrl, isEmail: false },
-    { key: 'github', badge: 'Gh', label: 'GitHub', url: alumnus.githubUrl, isEmail: false },
-    { key: 'scholar', badge: 'Gs', label: 'Google Scholar', url: alumnus.scholarUrl, isEmail: false },
-    { key: 'rg', badge: 'Rg', label: 'ResearchGate', url: alumnus.researchGateUrl, isEmail: false },
-    { key: 'website', badge: 'www', label: 'Website', url: alumnus.websiteUrl, isEmail: false },
-    { key: 'email', badge: '@', label: alumnus.email || 'Email', url: alumnus.email, isEmail: true },
+    { key: 'linkedin', badge: 'in', label: 'LinkedIn', url: alumnus.linkedInUrl, kind: 'url' as const },
+    { key: 'github', badge: 'Gh', label: 'GitHub', url: alumnus.githubUrl, kind: 'url' as const },
+    { key: 'portfolio', badge: 'Pf', label: 'Portfolio', url: alumnus.portfolioUrl, kind: 'url' as const },
+    { key: 'scholar', badge: 'Gs', label: 'Google Scholar', url: alumnus.scholarUrl, kind: 'url' as const },
+    { key: 'rg', badge: 'Rg', label: 'ResearchGate', url: alumnus.researchGateUrl, kind: 'url' as const },
+    { key: 'website', badge: 'www', label: 'Website', url: alumnus.websiteUrl, kind: 'url' as const },
+    { key: 'email', badge: '@', label: alumnus.email || 'Email', url: alumnus.email, kind: 'email' as const },
+    { key: 'phone', badge: 'Tel', label: alumnus.phone || 'Phone', url: alumnus.phone, kind: 'phone' as const },
   ].filter((link) => Boolean(link.url && link.url.trim()));
+
+  const handleAdminEditPress = () => {
+    if (isHodLoggedIn) {
+      router.push({ pathname: '/hod', params: { editId: alumnus.id } });
+    } else {
+      setHodLoginVisible(true);
+    }
+  };
 
   const handleSendMentorship = async () => {
     if (!studentName.trim() || !mentorMessage.trim()) {
@@ -84,9 +96,16 @@ export default function AlumniProfileScreen() {
       <CosmicBackground
         style={[styles.header, { paddingTop: Math.max(insets.top + 8, 18) }]}
       >
-        <Pressable style={styles.backLink} onPress={() => router.back()}>
-          <Text style={styles.backLinkText}>← Directory</Text>
-        </Pressable>
+        <View style={styles.headerTopRow}>
+          <Pressable style={styles.backLink} onPress={() => router.back()}>
+            <Text style={styles.backLinkText}>← Directory</Text>
+          </Pressable>
+          <Pressable style={styles.editProfilePill} onPress={handleAdminEditPress}>
+            <Text style={styles.editProfilePillText}>
+              {isHodLoggedIn ? 'Edit profile' : 'Admin edit'}
+            </Text>
+          </Pressable>
+        </View>
 
         <View style={styles.heroRow}>
           <MonogramAvatar
@@ -236,11 +255,11 @@ export default function AlumniProfileScreen() {
               <Pressable
                 key={link.key}
                 style={({ pressed }) => [styles.linkTile, pressed && { opacity: 0.78 }]}
-                onPress={() =>
-                  link.isEmail
-                    ? openEmailCompose(link.url)
-                    : openExternalUrl(link.url, link.label)
-                }
+                onPress={() => {
+                  if (link.kind === 'email') openEmailCompose(link.url);
+                  else if (link.kind === 'phone') openPhoneDial(link.url);
+                  else openExternalUrl(link.url, link.label);
+                }}
               >
                 <View style={styles.linkBadge}>
                   <Text style={styles.linkBadgeText}>{link.badge}</Text>
@@ -337,6 +356,12 @@ export default function AlumniProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <HodLoginModal
+        visible={hodLoginVisible}
+        onClose={() => setHodLoginVisible(false)}
+        onSuccess={() => router.push({ pathname: '/hod', params: { editId: alumnus.id } })}
+      />
     </View>
   );
 }
@@ -351,9 +376,25 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     gap: 14,
   },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   backLink: {
     alignSelf: 'flex-start',
     paddingVertical: 4,
+  },
+  editProfilePill: {
+    backgroundColor: Colors.gold,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+  },
+  editProfilePillText: {
+    color: Colors.goldDarkText,
+    fontSize: 12,
+    fontWeight: '700',
   },
   backLinkText: {
     color: Colors.goldText,

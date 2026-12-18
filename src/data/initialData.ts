@@ -20,6 +20,7 @@ export const INITIAL_ALUMNI: Alumnus[] = [
     email: 'ayesha.bukhari@qubitlabs.ch',
     linkedInUrl: 'https://linkedin.com/in/ayesha-bukhari-physics',
     githubUrl: 'https://github.com/abukhari-quantum',
+    portfolioUrl: 'https://ayeshabukhari.physics.dev/portfolio',
     scholarUrl: 'https://scholar.google.com',
     researchGateUrl: 'https://www.researchgate.net',
     websiteUrl: 'https://ayeshabukhari.physics.dev',
@@ -77,6 +78,7 @@ export const INITIAL_ALUMNI: Alumnus[] = [
     email: 'c.danish@luminaphotonics.de',
     linkedInUrl: 'https://linkedin.com/in/chaudhry-danish',
     githubUrl: 'https://github.com/cdanish-optics',
+    portfolioUrl: 'https://cdanish-optics.github.io',
     scholarUrl: 'https://scholar.google.com',
     researchGateUrl: 'https://www.researchgate.net',
     websiteUrl: 'https://luminaphotonics.de',
@@ -134,6 +136,7 @@ export const INITIAL_ALUMNI: Alumnus[] = [
     email: 'eman.farooq@cern-alumni.org',
     linkedInUrl: 'https://linkedin.com/in/eman-farooq',
     githubUrl: 'https://github.com/emanfarooq-hep',
+    portfolioUrl: 'https://emanfarooq.io/projects',
     scholarUrl: 'https://scholar.google.com',
     websiteUrl: 'https://emanfarooq.io',
     about:
